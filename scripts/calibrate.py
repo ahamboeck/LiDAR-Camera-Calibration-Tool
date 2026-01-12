@@ -14,11 +14,22 @@ RESULT_PATH = 'result'
 IMG_NAME = 'test.png'
 PCD_NAME = 'test.pcd'
 
-CAMERA_MATRIX = np.array([[1085.8801, 0, 1255.37351],
-                          [0, 1087.46558, 747.00803],
-                          [0, 0, 1]], dtype=np.float32)
+CAMERA_MATRIX = np.array([[9.73873718e+02, 0.00000000e+00, 1.01849463e+03],
+                          [0.00000000e+00, 9.73815796e+02, 7.74032104e+02],
+                          [0.00000000e+00, 0.00000000e+00, 1.00000000e+00]], dtype=np.float32)
 
-DIST_COEFFS = np.array([-0.084180, 0.000464, 0.000143, -0.001763, 0.000000], dtype=np.float32)
+# OpenCV supports the ROS `rational_polynomial` model via 8 distortion coefficients:
+# [k1, k2, p1, p2, k3, k4, k5, k6]
+DIST_COEFFS = np.array([
+    -0.09733321517705917,
+    -2.316286087036133,
+    0.00011490469478303567,
+    -0.0007074303575791419,
+    1.5596481561660767,
+    -0.21771091222763062,
+    -2.099970817565918,
+    1.4570728540420532,
+], dtype=np.float32)
 
 def save_data(data, filename, folder):
     # Empty data
@@ -152,42 +163,51 @@ def extract_points_3D(path):
         return
 
 
-def calibrate(points2D = None, points3D = None):
+def calibrate(points2D=None, points3D=None):
     folder = os.path.join(TOOL_PATH, RESULT_PATH)
     if points2D is None: points2D = np.load(os.path.join(folder, 'img_corners.npy'))
     if points3D is None: points3D = np.load(os.path.join(folder, 'pcl_corners.npy'))
 
-	# Check points shape
+    # Ensure points are float32 for OpenCV
+    points2D = points2D.astype(np.float32)
+    points3D = points3D.astype(np.float32)
+
     assert(points2D.shape[0] == points3D.shape[0])
     if not (points2D.shape[0] >= 6):
-        print('PnP Requires minimum 6 points')
+        print('PnP RANSAC Requires minimum 6 points')
         return
     
-    success, rotation_vector, translation_vector = cv2.solvePnP(points3D, points2D, 
-        CAMERA_MATRIX, DIST_COEFFS)
+    # solvePnPRansac returns success, rvec, tvec, and the indices of the points it considered "inliers"
+    success, rotation_vector, translation_vector, inliers = cv2.solvePnPRansac(
+        points3D, 
+        points2D, 
+        CAMERA_MATRIX, 
+        DIST_COEFFS,
+        iterationsCount=100,      # Number of RANSAC attempts
+        reprojectionError=8.0,    # Max distance in pixels to be an inlier
+        confidence=0.99,          # Desired confidence level
+        flags=cv2.SOLVEPNP_ITERATIVE
+    )
     
-    rotation_matrix = cv2.Rodrigues(rotation_vector)[0]
-    # euler = cv2.RQDecomp3x3(rotation_matrix)[0]
-    
-    if(success):
-        print('Rotation vector:', rotation_vector.T)
-        print('Rotation Matrix:', rotation_matrix)
-        # print('euler:', euler)
+    if success:
+        rotation_matrix = cv2.Rodrigues(rotation_vector)[0]
+        
+        print(f'RANSAC success! Used {len(inliers)} inliers out of {len(points3D)} points.')
+        print('Rotation Matrix:\n', rotation_matrix)
         print('Translation Vector:', translation_vector.T)
 
-        with open(os.path.join(folder, 'extrinsic.txt'), 'a') as file:
+        # Save results
+        with open(os.path.join(folder, 'extrinsic.txt'), 'w') as file:
+            file.write(f'Points used: {len(inliers)}/{len(points3D)}\n')
             np.savetxt(file, rotation_vector.T, header='Rotation vector:', fmt='%f', comments='')
             file.write('\n')
             np.savetxt(file, rotation_matrix, header='Rotation Matrix:', fmt='%f',  comments='')
             file.write('\n')
-            # np.savetxt(file, euler, header='euler:', fmt='%f', comments='')
-            # file.write('\n')
             np.savetxt(file, translation_vector.T, header='Translation Vector:', fmt='%f', comments='')
         
-        np.savez(os.path.join(folder, 'extrinsics.npz'), r = rotation_vector.T, R=rotation_matrix, t=translation_vector.T, allow_pickle=True)
-    
+        np.savez(os.path.join(folder, 'extrinsics.npz'), r=rotation_vector.T, R=rotation_matrix, t=translation_vector.T, allow_pickle=True)
     else:
-        print("Failed to solve pnp")
+        print("RANSAC failed to find a valid solution.")
 
 
 if __name__ == '__main__':

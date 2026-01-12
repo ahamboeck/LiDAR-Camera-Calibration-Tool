@@ -11,11 +11,22 @@ RESULT_PATH = 'result'
 IMG_NAME = 'test.png'
 PCD_NAME = 'test.pcd'
 
-CAMERA_MATRIX = np.array([[1085.8801, 0, 1255.37351],
-                          [0, 1087.46558, 747.00803],
-                          [0, 0, 1]], dtype=np.float32)
+CAMERA_MATRIX = np.array([[9.73873718e+02, 0.00000000e+00, 1.01849463e+03],
+                          [0.00000000e+00, 9.73815796e+02, 7.74032104e+02],
+                          [0.00000000e+00, 0.00000000e+00, 1.00000000e+00]], dtype=np.float32)
 
-DIST_COEFFS = np.array([-0.084180, 0.000464, 0.000143, -0.001763, 0.000000], dtype=np.float32)
+# OpenCV supports the ROS `rational_polynomial` model via 8 distortion coefficients:
+# [k1, k2, p1, p2, k3, k4, k5, k6]
+DIST_COEFFS = np.array([
+    -0.09733321517705917,
+    -2.316286087036133,
+    0.00011490469478303567,
+    -0.0007074303575791419,
+    1.5596481561660767,
+    -0.21771091222763062,
+    -2.099970817565918,
+    1.4570728540420532,
+], dtype=np.float32)
 
 def project(pc_path, img_path, transform_path):
     pcd = o3d.io.read_point_cloud(pc_path)
